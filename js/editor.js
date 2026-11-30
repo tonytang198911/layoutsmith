@@ -144,6 +144,7 @@
         o.set({ selectable: false, evented: false, hasControls: false });
       } else {
         if (!o.lsName) o.lsName = nameFor(o);
+        tuneObjectCaching(o);
         if (!o.lsBoardId) {
           var ownerAb = activeArtboard() || owningBoardFor(o);
           if (ownerAb) o.lsBoardId = ownerAb.lsArtboardId;
@@ -227,6 +228,7 @@
       applyAllLocks();
       restoreLockedTransforms();
       ensureLockedTransforms();
+      tuneAllObjectCaching();
       ensureArtboardsBottom(true);
       if (!artboards().length && meta.artboardCount !== 0) {
         addArtboard(0, 0, meta.w || 1000, meta.h || 2000, '画板 1', meta.transparent ? null : (meta.bg || '#ffffff'), true);
@@ -309,8 +311,20 @@
     S.saving = true;
     setSaveState('saving');
     var meta = metaForSave();
-    meta.thumb = makeThumb();
-    S.lastThumb = meta.thumb;
+    var now = Date.now();
+    // 自动保存不要每次都重画 640×400 缩略图（会全量渲染当前画板），最多 30s 一次。
+    var needThumb = !silent || !S.lastThumb || (now - (S.lastThumbAt || 0) > 30000);
+    if (needThumb) {
+      try {
+        meta.thumb = makeThumb();
+        S.lastThumb = meta.thumb;
+        S.lastThumbAt = now;
+      } catch (e) {
+        meta.thumb = S.lastThumb || '';
+      }
+    } else {
+      meta.thumb = S.lastThumb || '';
+    }
     var doc = collectDoc();
     return LS.store.save(meta, doc).then(function (saved) {
       if (S.meta && saved) S.meta.updatedAt = saved.updatedAt;
@@ -330,7 +344,7 @@
     S.dirty = true;
     setSaveState('dirty');
     clearTimeout(S.saveTimer);
-    S.saveTimer = setTimeout(function () { saveNow(true); }, 1300);
+    S.saveTimer = setTimeout(function () { saveNow(true); }, 2500);
   }
 
   function setSaveState(state) {
@@ -378,7 +392,7 @@
     // 带大图的项目不能让撤销栈无限膨胀：限制条数 + 总量
     var total = 0;
     S.history.states.forEach(function (x) { total += x.length; });
-    while (S.history.states.length > 3 && (total + snap.length > 70e6 || S.history.states.length >= 50)) {
+    while (S.history.states.length > 3 && (total + snap.length > 40e6 || S.history.states.length >= 30)) {
       total -= S.history.states.shift().length;
     }
     S.history.states.push(snap);
@@ -412,6 +426,7 @@
       applyAllLocks();
       restoreLockedTransforms();
       ensureLockedTransforms();
+      tuneAllObjectCaching();
       ensureArtboardsBottom(true);
       S.restoring = false;
       S.history.lock = false;
@@ -1743,6 +1758,19 @@
   }
   function applyAllLocks() {
     S.canvas.getObjects().forEach(applyLock);
+  }
+
+  function tuneObjectCaching(o) {
+    if (!o || o.lsArtboard) return;
+    if (o.type === 'image') {
+      o.objectCaching = true;
+      o.noScaleCache = true;
+    }
+  }
+
+  function tuneAllObjectCaching() {
+    if (!S.canvas) return;
+    objects().forEach(tuneObjectCaching);
   }
 
   function captureLockedTransform(o) {
