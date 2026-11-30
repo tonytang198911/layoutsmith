@@ -1021,6 +1021,8 @@
         canvas().requestRenderAll();
       } else {
         obj.lsLocked = !obj.lsLocked;
+        if (obj.lsLocked) LS.editor.captureLockTransform(obj);
+        else if (!LS.editor.isBoardLocked || !LS.editor.isBoardLocked(obj)) LS.editor.clearLockTransform(obj);
         LS.editor.applyLock(obj);
         if (obj.lsLocked && canvas().getActiveObjects().indexOf(obj) >= 0) canvas().discardActiveObject();
       }

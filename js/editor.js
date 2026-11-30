@@ -18,7 +18,7 @@
   };
 
   var SHAPE_TOOLS = ['rect', 'ellipse', 'polygon', 'line'];
-  var HIST_PROPS = ['lsName', 'lsLocked', 'lsArtboard', 'lsArtboardId', 'lsSides', 'lsStar', 'lsClipArtboardId', 'lsBoardLocked', 'lsBoardId'];
+  var HIST_PROPS = ['lsName', 'lsLocked', 'lsArtboard', 'lsArtboardId', 'lsSides', 'lsStar', 'lsClipArtboardId', 'lsBoardLocked', 'lsBoardId', 'lsLockX', 'lsLockY', 'lsLockScaleX', 'lsLockScaleY', 'lsLockAngle'];
 
   function $(s) { return LS.$(s); }
   function canvas() { return S.canvas; }
@@ -149,6 +149,7 @@
           if (ownerAb) o.lsBoardId = ownerAb.lsArtboardId;
         }
         applyLock(o);
+        if (o.lsLocked || boardLockedFor(o)) captureLockedTransform(o);
         if (!o.selectable && S.canvas.getActiveObject() === o) S.canvas.discardActiveObject();
       }
       if (S.drawing || S.pen || S.groupBusy) { refreshUI(); return; }
@@ -224,6 +225,8 @@
     function ready() {
       if (token !== S.loadToken) return;
       applyAllLocks();
+      restoreLockedTransforms();
+      ensureLockedTransforms();
       ensureArtboardsBottom(true);
       if (!artboards().length && meta.artboardCount !== 0) {
         addArtboard(0, 0, meta.w || 1000, meta.h || 2000, '画板 1', meta.transparent ? null : (meta.bg || '#ffffff'), true);
@@ -407,6 +410,8 @@
     S.canvas.loadFromJSON(st.canvas, function () {
       S.canvas.renderAll();
       applyAllLocks();
+      restoreLockedTransforms();
+      ensureLockedTransforms();
       ensureArtboardsBottom(true);
       S.restoring = false;
       S.history.lock = false;
@@ -1740,6 +1745,44 @@
     S.canvas.getObjects().forEach(applyLock);
   }
 
+  function captureLockedTransform(o) {
+    if (!o || o.lsArtboard) return;
+    o.lsLockX = (typeof o.left === 'number') ? o.left : 0;
+    o.lsLockY = (typeof o.top === 'number') ? o.top : 0;
+    o.lsLockScaleX = (typeof o.scaleX === 'number') ? o.scaleX : 1;
+    o.lsLockScaleY = (typeof o.scaleY === 'number') ? o.scaleY : 1;
+    o.lsLockAngle = (typeof o.angle === 'number') ? o.angle : 0;
+  }
+
+  function clearLockedTransform(o) {
+    if (!o) return;
+    o.lsLockX = null; o.lsLockY = null;
+    o.lsLockScaleX = null; o.lsLockScaleY = null; o.lsLockAngle = null;
+  }
+
+  function restoreLockedTransforms() {
+    if (!S.canvas) return;
+    objects().forEach(function (o) {
+      if (o.lsLockX == null || o.lsLockY == null) return;
+      if (!(o.lsLocked || boardLockedFor(o))) return;
+      o.set({
+        left: o.lsLockX, top: o.lsLockY,
+        scaleX: o.lsLockScaleX == null ? o.scaleX : o.lsLockScaleX,
+        scaleY: o.lsLockScaleY == null ? o.scaleY : o.lsLockScaleY,
+        angle: o.lsLockAngle == null ? o.angle : o.lsLockAngle
+      });
+      o.setCoords();
+      o.set('dirty', true);
+    });
+  }
+
+  function ensureLockedTransforms() {
+    if (!S.canvas) return;
+    objects().forEach(function (o) {
+      if ((o.lsLocked || boardLockedFor(o)) && o.lsLockX == null) captureLockedTransform(o);
+    });
+  }
+
   function toggleArtboardLock(id) {
     var ab = null;
     artboards().forEach(function (a) { if (a.lsArtboardId === id) ab = a; });
@@ -1748,6 +1791,13 @@
     if (ab.lsBoardLocked) {
       S.canvas.discardActiveObject();
       S.activeArtboardId = id;
+      objects().forEach(function (o) {
+        if (o.lsBoardId === ab.lsArtboardId || boardLockedFor(o)) captureLockedTransform(o);
+      });
+    } else {
+      objects().forEach(function (o) {
+        if (o.lsBoardId === ab.lsArtboardId && !o.lsLocked) clearLockedTransform(o);
+      });
     }
     applyAllLocks();
     S.canvas.requestRenderAll();
@@ -2444,6 +2494,9 @@
     moveArtboardTo: moveArtboardTo,
     toggleArtboardLock: toggleArtboardLock,
     unlockBoardLayers: unlockBoardLayers,
+    captureLockTransform: captureLockedTransform,
+    clearLockTransform: clearLockedTransform,
+    restoreLockedTransforms: restoreLockedTransforms,
     isBoardLocked: boardLockedFor,
     clipSelectionToArtboard: clipSelectionToArtboard,
     unclipSelection: unclipSelection,
