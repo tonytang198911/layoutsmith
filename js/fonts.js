@@ -66,26 +66,28 @@
       }).catch(function () {});
     },
 
-    /* 调用浏览器 Local Font Access API（Chrome/Edge，需要用户点击授权） */
+    /* 浏览器 Local Font Access + 本机服务枚举 macOS 字体，双通道合并 */
     scan: function () {
-      if (!window.queryLocalFonts) {
-        LS.toast('这个浏览器不支持读取本机字体，请用 Chrome / Edge，或直接输入字体名', 'warn', 4200);
-        return Promise.resolve(false);
-      }
-      return window.queryLocalFonts().then(function (fonts) {
-        var fams = {};
-        (fonts || []).forEach(function (f) { if (f.family) fams[f.family] = 1; });
-        extra = uniq(extra.concat(Object.keys(fams)));
+      var browserFonts = window.queryLocalFonts
+        ? window.queryLocalFonts().then(function (fonts) {
+            var out = [];
+            (fonts || []).forEach(function (f) { if (f.family) out.push(f.family); });
+            return out;
+          }).catch(function () { return []; })
+        : Promise.resolve([]);
+      var serverFonts = fetch('/api/fonts').then(function (r) { return r.json(); }).then(function (j) {
+        return (j && Array.isArray(j.fonts)) ? j.fonts : [];
+      }).catch(function () { return []; });
+      return Promise.all([browserFonts, serverFonts]).then(function (res) {
+        extra = uniq(extra.concat(res[0] || [], res[1] || []));
         persistExtra();
         LS.fonts.fill();
-        LS.toast('已读取 ' + Object.keys(fams).length + ' 个本机字体');
-        return true;
-      }).catch(function (err) {
-        if (err && err.name === 'SecurityError') {
-          LS.toast('读取本机字体被拒绝，可在浏览器地址栏的权限设置里允许', 'warn', 4000);
-        } else {
-          LS.toast('读取本机字体失败：' + (err && err.message || ''), 'err');
+        var count = LS.fonts.all().length;
+        if (res[0].length || res[1].length) {
+          LS.toast('已读取 ' + count + ' 个字体（含本机字体库）', 'ok', 3200);
+          return true;
         }
+        LS.toast('没有读到本机字体。Chrome 可允许字体权限；也可以直接输入字体名或上传字体文件。', 'warn', 5200);
         return false;
       });
     },

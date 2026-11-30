@@ -19,6 +19,8 @@ import ssl
 import re
 import base64
 import time
+import subprocess
+import shutil
 import secrets
 import tempfile
 from urllib.parse import urlparse, parse_qs, urlencode, quote
@@ -102,6 +104,60 @@ def _build_ssl_context():
 
 
 SSL_CONTEXT, SSL_CA_SOURCE = _build_ssl_context()
+
+FONT_CACHE = {'at': 0, 'fonts': []}
+
+def system_fonts():
+    now = time.time()
+    if FONT_CACHE['fonts'] and now - FONT_CACHE['at'] < 3600:
+        return FONT_CACHE['fonts']
+    fonts = []
+    # fontconfig 很快（<1s）；优先用它，避免 system_profiler 每次十几秒。
+    fc_candidates = [
+        shutil.which('fc-list'),
+        '/opt/anaconda3/bin/fc-list',
+        '/usr/local/bin/fc-list',
+        '/opt/homebrew/bin/fc-list',
+        '/usr/bin/fc-list'
+    ]
+    for fc in fc_candidates:
+        if not fc:
+            continue
+        try:
+            out = subprocess.check_output([fc, ': ', 'family'], stderr=subprocess.DEVNULL, timeout=8).decode('utf-8', 'replace')
+            seen = set()
+            for line in out.splitlines():
+                fam = (line.split(',')[0] or '').strip()
+                if fam and fam.lower() not in seen:
+                    seen.add(fam.lower())
+                    fonts.append(fam)
+            if len(fonts) > 20:
+                fonts.sort(key=lambda x: x.lower())
+                break
+            fonts = []
+        except Exception:
+            fonts = []
+    if not fonts:
+        try:
+            out = subprocess.check_output(
+                ['/usr/sbin/system_profiler', 'SPFontsDataType', '-json'],
+                stderr=subprocess.DEVNULL, timeout=35
+            ).decode('utf-8', 'replace')
+            data = json.loads(out)
+            items = data.get('SPFontsDataType') or []
+            seen = set()
+            for item in items:
+                for tf in (item.get('typefaces') or []):
+                    fam = (tf.get('family') or '').strip()
+                    if fam and fam.lower() not in seen:
+                        seen.add(fam.lower())
+                        fonts.append(fam)
+            fonts.sort(key=lambda x: x.lower())
+        except Exception:
+            fonts = []
+    FONT_CACHE['at'] = now
+    FONT_CACHE['fonts'] = fonts
+    return fonts
 
 VISION_BASE_URL = os.environ.get('VISION_BASE_URL', 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1').strip().rstrip('/')
 VISION_MODEL = os.environ.get('VISION_MODEL', '').strip()
@@ -471,6 +527,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if path == '/api/key':
             self._json_ok({'ok': True, 'hasKey': bool(read_saved_key()), 'envKey': bool(os.environ.get('DEEPSEEK_API_KEY', '').strip())})
+            return
+        if path == '/api/fonts':
+            self._json_ok({'fonts': system_fonts(), 'source': 'macos'})
             return
         if path == '/api/pinterest/status':
             self._json_ok(pinterest_status())

@@ -313,6 +313,14 @@
         '<span class="right"><button class="link" data-act="scanFonts">本机字体</button><button class="link" data-act="uploadFont">上传</button></span></div>' +
         '<label class="field" style="margin-bottom:8px"><span class="field-label">字体（可输入任意本机字体名）</span>' +
         '<input class="input" data-p="fontFamily" list="font-list" value="' + esc(fam) + '" spellcheck="false"></label>' +
+        (function () {
+          var allFonts = LS.fonts ? LS.fonts.all() : [];
+          if (allFonts.indexOf(fam) < 0) allFonts = [fam].concat(allFonts);
+          return '<label class="field" style="margin-bottom:8px"><span class="field-label">从字体列表选择（' + allFonts.length + '）</span>' +
+            '<select class="select" data-p="fontFamilyPick">' +
+            allFonts.map(function (f) { return '<option value="' + esc(f) + '"' + (f === fam ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') +
+            '</select></label>';
+        })() +
         '<div class="grid2">' +
         '<label class="field"><span class="field-label">字号</span><div style="display:flex;gap:4px;align-items:center">' +
         '<input class="input" data-p="fontSize" type="number" step="1" value="' + fmt(fsVal, 1) + '" style="flex:1;min-width:0">' +
@@ -766,6 +774,19 @@
     if (!p) return;
     if (p === 'fontFamily') {
       LS.editor.rememberStyle({ fontFamily: el.value });
+    }
+    if (p === 'fontFamilyPick') {
+      var fontInput = propsEl.querySelector('[data-p="fontFamily"]');
+      if (fontInput) fontInput.value = el.value;
+      sel().forEach(function (x) {
+        if (!/text/.test(x.type)) return;
+        x.set('fontFamily', el.value);
+        x.setCoords();
+      });
+      LS.editor.rememberStyle({ fontFamily: el.value });
+      canvas().requestRenderAll();
+      LS.editor.commitNow();
+      return;
     }
     if (p === 'fontUnit') {
       fontUnit = el.value === 'pt' ? 'pt' : 'mm';
