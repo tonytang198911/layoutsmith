@@ -1272,3 +1272,5 @@ body.left-resizing *{cursor:col-resize!important}
 .ab-item .icon-btn.on{color:#b7791f;background:#fff7e6}
 .layer-row.board-locked{opacity:.58}
 .layer-row.board-locked .lname{cursor:not-allowed}
+.home-foot a{color:var(--pri);text-decoration:none}
+.home-foot a:hover{text-decoration:underline}

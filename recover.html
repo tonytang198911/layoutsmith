@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目备份 / 恢复 · 排版大师</title>
+<style>
+  :root{--ink:#0f172a;--muted:#5b6b82;--line:#e5eaf1;--bg:#f7f9fc;--pri:#2457f5;--acc:#0f8f8e;--danger:#b42318}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+  .wrap{max-width:920px;margin:0 auto;padding:48px 24px 80px}
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:28px}
+  .mark{width:30px;height:30px;border-radius:8px;background:var(--ink);position:relative;flex:none}
+  .mark i{position:absolute;border-radius:2px;display:block}
+  .mark i:first-child{width:12px;height:12px;left:6px;top:6px;background:#7ea2ff}
+  .mark i:last-child{width:9px;height:9px;right:5px;bottom:5px;background:var(--acc)}
+  .brand b{font-size:16px}.brand span{color:var(--muted);font-size:12px;letter-spacing:.08em}
+  h1{font-size:28px;margin:0 0 8px;letter-spacing:-.02em}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:22px}
+  .note{background:#fff8e6;border:1px solid #f0d9a8;border-radius:10px;padding:12px 14px;font-size:13px;color:#6b4e12;margin-bottom:20px;line-height:1.7}
+  .list{display:flex;flex-direction:column;gap:10px}
+  .row{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+  .row .info{flex:1;min-width:0}
+  .row b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .meta{font-size:12px;color:var(--muted);margin-top:2px}
+  .row .size{font-size:12px;color:var(--muted);white-space:nowrap}
+  .actions{display:flex;gap:7px;flex:none}
+  button,.btn{height:30px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);font-size:12px;padding:0 11px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+  button:hover,.btn:hover{border-color:#cbd7ea;background:#f8faff}
+  button.primary{background:var(--pri);border-color:var(--pri);color:#fff}
+  button.danger{color:var(--danger)}
+  .empty{background:#fff;border:1px dashed var(--line);border-radius:12px;padding:40px;text-align:center;color:var(--muted)}
+  .foot{font-size:12px;color:var(--muted);margin-top:22px;line-height:1.8}
+  .status{font-size:13px;color:var(--muted);margin-top:12px}
+  @media(max-width:640px){.row{align-items:flex-start;flex-wrap:wrap}.row .size{width:100%;order:3}.actions{width:100%;order:4}.actions button{flex:1;justify-content:center}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span><b>排版大师</b><span>LAYOUTSMITH</span></div>
+  <h1>项目备份 / 恢复</h1>
+  <div class="sub">这个页面不加载编辑器，只读取本机浏览器里的项目库，适合编辑器打开就崩溃时使用。</div>
+  <div class="note">先下载项目文件再尝试打开项目。不要在浏览器设置里“清除站点数据”，否则本地项目会一起被删掉。</div>
+  <div class="list" id="list"></div>
+  <div class="status" id="status">正在读取本地项目库…</div>
+  <div class="foot">备份是 <code>.layoutsmith.json</code> 文件，可以在应用首页用「导入」恢复。<br>如果某个项目特别大，打开就崩溃，先下载备份，再把备份发给我排查。</div>
+</div>
+<script>
+(function () {
+  var DB = 'lightbox_studio', VER = 2;
+  function openDB() {
+    return new Promise(function (resolve, reject) {
+      var req;
+      try { req = indexedDB.open(DB, VER); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        ['projects','docs','fonts','brand','brandAssets','brandTemplates'].forEach(function (s) {
+          if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
+        });
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+      req.onblocked = function () { reject(new Error('本地数据库被其他页面占用，请关闭编辑器标签页后刷新这里')); };
+    });
+  }
+  function getAll(db, store) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var tx = db.transaction(store, 'readonly');
+        var req = tx.objectStore(store).getAll();
+        req.onsuccess = function () { resolve(req.result || []); };
+        req.onerror = function () { reject(req.error); };
+      } catch (e) { reject(e); }
+    });
+  }
+  function fmtSize(n) {
+    if (!n) return '—';
+    if (n > 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+  function getDoc(db, id) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var tx = db.transaction('docs', 'readonly');
+        var req = tx.objectStore('docs').get(id);
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { reject(req.error); };
+      } catch (e) { reject(e); }
+    });
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
+  function download(meta, doc) {
+    var payload = { type: 'layoutsmith-project', version: 1, meta: meta, doc: doc ? doc.data : null };
+    var blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = String(meta.name || '项目').replace(/[\\/:*?"<>|]/g, '-') + '.layoutsmith.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function render(projects) {
+    var list = document.getElementById('list');
+    var status = document.getElementById('status');
+    if (!projects.length) {
+      list.innerHTML = '<div class="empty">这个浏览器里还没有项目。<br>如果项目之前存在，确认你现在打开的地址和原来完全一致（127.0.0.1 和 localhost 是两套存储）。</div>';
+      status.textContent = '';
+      return;
+    }
+    list.innerHTML = projects.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); }).map(function (p) {
+      return '<div class="row">' +
+        '<div class="info"><b>' + esc(p.name || '未命名项目') + '</b>' +
+        '<div class="meta">' + (p.artboardCount || 0) + ' 个画板 · 更新于 ' + new Date(p.updatedAt || Date.now()).toLocaleString() + '</div></div>' +
+        '<div class="actions">' +
+        '<button class="primary" data-download="' + esc(p.id) + '">下载备份</button>' +
+        '<a class="btn" href="index.html#/p/' + esc(p.id) + '">尝试打开</a>' +
+        '</div></div>';
+    }).join('');
+    status.textContent = '共 ' + projects.length + ' 个项目。建议先下载备份，再打开。';
+    list.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-download]');
+      if (!b) return;
+      var id = b.getAttribute('data-download');
+      var meta = projects.filter(function (x) { return x.id === id; })[0];
+      if (!meta) return;
+      b.disabled = true;
+      b.textContent = '读取中…';
+      getDoc(currentDB, id).then(function (doc) {
+        download(meta, doc);
+        b.textContent = '已下载';
+        setTimeout(function () { b.disabled = false; b.textContent = '下载备份'; }, 1600);
+      }).catch(function (err) {
+        b.disabled = false; b.textContent = '下载备份';
+        alert('读取项目失败：' + (err && err.message || err));
+      });
+    });
+  }
+  var currentDB = null;
+  openDB().then(function (db) {
+    currentDB = db;
+    return getAll(db, 'projects');
+  }).then(function (projects) {
+    render(projects || []);
+  }).catch(function (e) {
+    document.getElementById('status').textContent = '读取本地项目库失败：' + (e && e.message || e) + '。请确认地址和原来一致，且没有使用无痕窗口。';
+  });
+})();
+</script>
+</body>
+</html>
